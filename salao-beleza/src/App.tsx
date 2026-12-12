@@ -1,8 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { salonConfig as C, categories, services, professionals, gallery, money, type Service } from "./config/salonConfig";
-
-type Booking = { id:string; serviceId:string; serviceName:string; price:number; duration:number; professional:string; date:string; time:string; client:string; phone:string; payment:string; depositPaid:boolean; status:"confirmado"|"cancelado"|"falta"|"concluido"; points:number; review?:number };
-type Block = { id:string; date:string; time:string; reason:string };
+import { isSupabaseConfigured, supabaseConfigError } from "./lib/supabaseClient";
+import { fetchBusyAndBlocks, createAppointment, cancelAppointment, rescheduleAppointment, reviewAppointment,
+  ownerSignIn, ownerSignOut, ownerSession, fetchOwnerData, updateAppointmentStatus, createBlock, deleteBlock,
+  type Booking, type Block, type BusySlot } from "./services/salonService";
+// Com Supabase configurado (.env / Vercel): dados no banco e login real da dona.
+// Sem Supabase: demo local em localStorage, como antes.
 const load = <T,>(k:string, d:T):T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k:string, v:unknown) => localStorage.setItem(k, JSON.stringify(v));
 const iso = (d:Date) => d.toISOString().slice(0,10);
@@ -15,6 +18,14 @@ export default function App(){
   const [bookings,setBookings]=useState<Booking[]>(()=>load("salao-bookings",[]));
   const [blocks,setBlocks]=useState<Block[]>(()=>load("salao-blocks",[]));
   const [promo,setPromo]=useState(()=>load("salao-promo",C.promotion));
+  const [busy,setBusy]=useState<BusySlot[]>([]);
+  const [dbError,setDbError]=useState(supabaseConfigError??"");
+  // Horários ocupados + bloqueios reais do banco (sem dados pessoais).
+  // Se o banco estiver configurado mas inacessível, avisa na tela:
+  // nada de fingir que está tudo certo salvando só no aparelho.
+  useEffect(()=>{ if(isSupabaseConfigured) fetchBusyAndBlocks()
+    .then(({busy,blocks})=>{ setBusy(busy); setBlocks(blocks); })
+    .catch((e:any)=>setDbError(e?.message||"Não foi possível conectar ao banco de dados.")); },[]);
   const [toast,setToast]=useState("");
   useEffect(()=>save("salao-bookings",bookings),[bookings]);
   useEffect(()=>save("salao-blocks",blocks),[blocks]);
@@ -33,6 +44,8 @@ export default function App(){
       </nav>
     </header>
     {toast && <div className="toast">{toast}</div>}
+    {dbError && <div className="dbAlert" role="alert">⚠️ {dbError}</div>}
+    {!isSupabaseConfigured && !supabaseConfigError && <div className="demoAlert">Modo demonstração: agendamentos ficam salvos só neste aparelho, sem banco de dados.</div>}
     {view==="home" && <>
       <section className="hero">
         <div><p className="eyebrow">{C.city} · Agendamento online em 1 minuto</p>
@@ -66,29 +79,37 @@ export default function App(){
         <p>Fidelidade: cada agendamento rende pontos. 100 pontos = R$ 20 OFF.</p></div>
       </section>
     </>}
-    {view==="book" && <BookingFlow bookings={bookings} blocks={blocks} onDone={(b)=>{setBookings([b,...bookings]);notify("Agendamento confirmado! Te esperamos 💅");setView("mine");}}/>}
-    {view==="mine" && <Mine bookings={bookings} setBookings={setBookings} blocks={blocks} notify={notify}/>}
+    {view==="book" && <BookingFlow bookings={bookings} blocks={blocks} busy={busy} onDone={async(b)=>{
+      if(supabaseConfigError) throw new Error(supabaseConfigError);
+      const saved=isSupabaseConfigured
+        ? await createAppointment(b, Math.round(b.price*C.depositPercent)/100) : b;
+      setBookings([saved,...bookings]);
+      if(isSupabaseConfigured) setBusy([...busy,{date:saved.date,time:saved.time,professional:saved.professional}]);
+      notify("Agendamento confirmado! Te esperamos 💅"); setView("mine");
+    }}/>}
+    {view==="mine" && <Mine bookings={bookings} setBookings={setBookings} blocks={blocks} busy={busy} notify={notify}/>}
     {view==="admin" && <Admin bookings={bookings} setBookings={setBookings} blocks={blocks} setBlocks={setBlocks} promo={promo} setPromo={setPromo} notify={notify}/>}
     <footer><strong>{C.name}</strong><span>{C.address}</span><span>WhatsApp {C.whatsappDisplay} · {C.instagram}</span>
       <span>Seg a Sáb, 8h às 19h</span><small>Desenvolvido por Nikolas Neves</small></footer>
   </div>;
 }
 
-function timesFor(date:string, bookings:Booking[], blocks:Block[], pro:string){
+function timesFor(date:string, bookings:Booking[], blocks:Block[], pro:string, busy:BusySlot[]=[]){
   const out:{time:string;free:boolean}[]=[];
   for(let h=C.hours.open;h<C.hours.close;h++) for(const m of [0,30]){
     const t=`${String(h).padStart(2,"0")}:${String(m).padStart(2,"0")}`;
-    const occupied=bookings.some(b=>b.date===date&&b.time===t&&b.status==="confirmado"&&(pro==="Qualquer profissional"||b.professional===pro||b.professional==="Qualquer profissional"));
+    const occupied=bookings.some(b=>b.date===date&&b.time===t&&b.status==="confirmado"&&(pro==="Qualquer profissional"||b.professional===pro||b.professional==="Qualquer profissional"))
+      || busy.some(b=>b.date===date&&b.time===t&&(pro==="Qualquer profissional"||b.professional===pro||b.professional==="Qualquer profissional"));
     const blocked=blocks.some(b=>b.date===date&&(b.time===t||b.time==="dia todo"));
     // alguns horários demo ocupados, para mostrar o bloqueio funcionando
-    const demoBusy=(date.charCodeAt(9)+h+m/30)%7===0;
+    const demoBusy=!isSupabaseConfigured&&(date.charCodeAt(9)+h+m/30)%7===0;
     out.push({time:t,free:!occupied&&!blocked&&!demoBusy});
   }
   return out;
 }
 function nextDays(){ const out:Date[]=[]; const d=new Date(); while(out.length<14){ if(!C.hours.closedWeekdays.includes(d.getDay())) out.push(new Date(d)); d.setDate(d.getDate()+1);} return out; }
 
-function BookingFlow({bookings,blocks,onDone}:{bookings:Booking[];blocks:Block[];onDone:(b:Booking)=>void}){
+function BookingFlow({bookings,blocks,busy,onDone}:{bookings:Booking[];blocks:Block[];busy:BusySlot[];onDone:(b:Booking)=>Promise<void>}){
   const pre=sessionStorage.getItem("preService");
   const [step,setStep]=useState(pre?2:1);
   const [service,setService]=useState<Service|null>(services.find(s=>s.id===pre)||null);
@@ -97,10 +118,17 @@ function BookingFlow({bookings,blocks,onDone}:{bookings:Booking[];blocks:Block[]
   const [time,setTime]=useState("");
   const [name,setName]=useState(""); const [phone,setPhone]=useState("");
   const [payment,setPayment]=useState("PIX"); const [deposit,setDeposit]=useState(false);
-  const times=useMemo(()=>timesFor(date,bookings,blocks,pro),[date,bookings,blocks,pro]);
+  const [saving,setSaving]=useState(false); const [formError,setFormError]=useState("");
+  const times=useMemo(()=>timesFor(date,bookings,blocks,pro,busy),[date,bookings,blocks,pro,busy]);
   const depositValue=service?service.price*C.depositPercent/100:0;
-  const confirm=()=>{ if(!service||!time||!name||phone.replace(/\D/g,"").length<10) return;
-    onDone({id:Date.now().toString(),serviceId:service.id,serviceName:service.name,price:service.price,duration:service.duration,professional:pro,date,time,client:name,phone,payment,depositPaid:deposit&&payment==="PIX",status:"confirmado",points:Math.round(service.price/5)}); };
+  const confirm=async()=>{ if(!service||!time||!name||phone.replace(/\D/g,"").length<10||saving) return;
+    setSaving(true); setFormError("");
+    try{
+      await onDone({id:Date.now().toString(),serviceId:service.id,serviceName:service.name,price:service.price,duration:service.duration,professional:pro,date,time,client:name,phone,payment,depositPaid:deposit&&payment==="PIX",status:"confirmado",points:Math.round(service.price/5)});
+    }catch(e:any){
+      // Erro fica FIXO no formulário até dar certo: nada de toast que some.
+      setFormError(e?.message||"Não foi possível salvar o agendamento. Tente de novo.");
+    }finally{ setSaving(false); } };
   return <section className="section narrow"><h2>Agendar horário</h2>
     <div className="steps">{["Serviço","Profissional","Data e hora","Seus dados"].map((s,i)=><span key={s} className={step===i+1?"on":""}>{i+1}. {s}</span>)}</div>
     {step===1&&<div className="list">{services.map(s=><button key={s.id} className="item" onClick={()=>{setService(s);setStep(2);}}>
@@ -124,20 +152,32 @@ function BookingFlow({bookings,blocks,onDone}:{bookings:Booking[];blocks:Block[]
       {payment==="PIX"&&<label className="check"><input type="checkbox" checked={deposit} onChange={e=>setDeposit(e.target.checked)}/>
         Pagar sinal de {C.depositPercent}% agora ({money(depositValue)}) e garantir meu horário. Chave PIX: {C.pixKey} ({C.pixReceiver})</label>}
       <p className="hint">Você ganha {Math.round(service.price/5)} pontos de fidelidade neste agendamento.</p>
+      {formError&&<p className="formError" role="alert">⚠️ {formError}</p>}
       <div className="row"><button className="link" onClick={()=>setStep(3)}>← Voltar</button>
-      <button className="btn" disabled={!name||phone.replace(/\D/g,"").length<10} onClick={confirm}>Confirmar agendamento</button></div>
+      <button className="btn" disabled={saving||!name||phone.replace(/\D/g,"").length<10} onClick={confirm}>{saving?"Salvando...":"Confirmar agendamento"}</button></div>
     </div>}
   </section>;
 }
 
-function Mine({bookings,setBookings,blocks,notify}:{bookings:Booking[];setBookings:(b:Booking[])=>void;blocks:Block[];notify:(m:string)=>void}){
+function Mine({bookings,setBookings,blocks,busy,notify}:{bookings:Booking[];setBookings:(b:Booking[])=>void;blocks:Block[];busy:BusySlot[];notify:(m:string)=>void}){
   const [phone,setPhone]=useState(""); const [searched,setSearched]=useState(false);
   const mine=bookings.filter(b=>b.phone.replace(/\D/g,"")===phone.replace(/\D/g,"")&&phone.length>=8);
   const points=mine.filter(b=>b.status!=="cancelado").reduce((a,b)=>a+b.points,0);
   const update=(id:string,patch:Partial<Booking>)=>setBookings(bookings.map(b=>b.id===id?{...b,...patch}:b));
-  const reschedule=(b:Booking)=>{ const days=nextDays().map(iso).filter(d=>d>b.date);
-    for(const d of days){ const free=timesFor(d,bookings.filter(x=>x.id!==b.id),blocks,b.professional).find(t=>t.free);
-      if(free){ update(b.id,{date:d,time:free.time,status:"confirmado"}); notify(`Remarcado para ${fmtDate(d)} às ${free.time}`); return; } } };
+  const reschedule=async(b:Booking)=>{ const days=nextDays().map(iso).filter(d=>d>b.date);
+    for(const d of days){ const free=timesFor(d,bookings.filter(x=>x.id!==b.id),blocks,b.professional,busy).find(t=>t.free);
+      if(free){
+        if(isSupabaseConfigured && !(await rescheduleAppointment(b.id,b.phone,d,free.time))){
+          notify("Não foi possível remarcar nesse horário. Tente de novo."); return; }
+        update(b.id,{date:d,time:free.time,status:"confirmado"});
+        notify(`Remarcado para ${fmtDate(d)} às ${free.time}`); return; } } };
+  const cancel=async(b:Booking)=>{
+    if(isSupabaseConfigured && !(await cancelAppointment(b.id,b.phone))){
+      notify("Não foi possível cancelar. Fale com o salão no WhatsApp."); return; }
+    update(b.id,{status:"cancelado"}); notify("Agendamento cancelado."); };
+  const review=async(b:Booking,n:number)=>{
+    if(isSupabaseConfigured) await reviewAppointment(b.id,b.phone,n);
+    update(b.id,{review:n}); notify("Obrigada pela avaliação!"); };
   return <section className="section narrow"><h2>Meus horários</h2>
     <div className="form"><label>Seu WhatsApp<input value={phone} onChange={e=>setPhone(e.target.value)} placeholder="(38) 99999-9999"/></label>
     <button className="btn" onClick={()=>setSearched(true)}>Buscar meus agendamentos</button></div>
@@ -147,14 +187,31 @@ function Mine({bookings,setBookings,blocks,notify}:{bookings:Booking[];setBookin
       <small>Status: {b.status} · +{b.points} pontos</small></div>
       {b.status==="confirmado"&&<div className="actions">
         <button className="btn small ghost" onClick={()=>reschedule(b)}>Remarcar</button>
-        <button className="btn small danger" onClick={()=>{update(b.id,{status:"cancelado"});notify("Agendamento cancelado.");}}>Cancelar</button></div>}
-      {b.status!=="cancelado"&&<div className="stars">{[1,2,3,4,5].map(n=><button key={n} className={(b.review||0)>=n?"star on":"star"} onClick={()=>{update(b.id,{review:n});notify("Obrigada pela avaliação!");}}>★</button>)}</div>}
+        <button className="btn small danger" onClick={()=>cancel(b)}>Cancelar</button></div>}
+      {b.status!=="cancelado"&&<div className="stars">{[1,2,3,4,5].map(n=><button key={n} className={(b.review||0)>=n?"star on":"star"} onClick={()=>review(b,n)}>★</button>)}</div>}
     </article>)}</>}
   </section>;
 }
 
 function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any){
-  const [logged,setLogged]=useState(()=>sessionStorage.getItem("salao-admin")==="1");
+  const [logged,setLogged]=useState(()=>!isSupabaseConfigured&&sessionStorage.getItem("salao-admin")==="1");
+  // Com Supabase: sessão real persistente + agenda/bloqueios do banco
+  useEffect(()=>{ if(!isSupabaseConfigured) return;
+    ownerSession().then(async ok=>{ if(!ok) return; setLogged(true);
+      const d=await fetchOwnerData(); setBookings(d.bookings); setBlocks(d.blocks); });
+  },[]);
+  const doLogin=async()=>{
+    if(isSupabaseConfigured){
+      const r=await ownerSignIn(user.trim(),pass);
+      if(!r.ok){ setErr(r.error); return; }
+      const d=await fetchOwnerData(); setBookings(d.bookings); setBlocks(d.blocks);
+      setLogged(true); return;
+    }
+    // Login de teste: SOMENTE demo local, sem Supabase configurado
+    if(C.testLogin.enabled&&user===C.testLogin.username&&pass===C.testLogin.password){
+      sessionStorage.setItem("salao-admin","1"); setLogged(true);
+    } else setErr("Usuário ou senha incorretos.");
+  };
   const [user,setUser]=useState(""); const [pass,setPass]=useState(""); const [err,setErr]=useState("");
   const [tab,setTab]=useState("agenda");
   const [blockDate,setBlockDate]=useState(iso(new Date())); const [blockTime,setBlockTime]=useState("dia todo"); const [reason,setReason]=useState("Folga");
@@ -162,7 +219,7 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
     <label>Usuário ou e-mail<input value={user} onChange={e=>setUser(e.target.value)} placeholder="Seu usuário ou e-mail"/></label>
     <label>Senha<input type="password" value={pass} onChange={e=>setPass(e.target.value)} placeholder="Sua senha"/></label>
     {err&&<p className="error">{err}</p>}
-    <button className="btn" onClick={()=>{ if(C.testLogin.enabled&&user===C.testLogin.username&&pass===C.testLogin.password){sessionStorage.setItem("salao-admin","1");setLogged(true);} else setErr("Usuário ou senha incorretos."); }}>Entrar</button>
+    <button className="btn" onClick={doLogin}>Entrar</button>
   </div></section>;
   const today=iso(new Date());
   const active=bookings.filter((b:Booking)=>b.status==="confirmado"||b.status==="concluido");
@@ -171,10 +228,11 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
   const month=active.filter((b:Booking)=>b.date.slice(0,7)===today.slice(0,7));
   const byService=Object.entries(active.reduce((m:any,b:Booking)=>{m[b.serviceName]=(m[b.serviceName]||0)+1;return m;},{} as Record<string,number>)).sort((a:any,b:any)=>b[1]-a[1]);
   const noShows=bookings.filter((b:Booking)=>b.status==="falta").length;
-  const upd=(id:string,patch:Partial<Booking>)=>setBookings(bookings.map((b:Booking)=>b.id===id?{...b,...patch}:b));
+  const upd=(id:string,patch:Partial<Booking>)=>{ setBookings(bookings.map((b:Booking)=>b.id===id?{...b,...patch}:b));
+    if(isSupabaseConfigured&&patch.status) updateAppointmentStatus(id,patch.status); };
   const wa=(b:Booking)=>`https://wa.me/55${b.phone.replace(/\D/g,"")}?text=${encodeURIComponent(`Oi ${b.client}! Passando para lembrar do seu horário no ${C.name}: ${b.serviceName}, ${fmtDate(b.date)} às ${b.time}. Te esperamos!`)}`;
   return <section className="section"><div className="row"><h2>Painel da dona</h2>
-    <button className="btn small ghost" onClick={()=>{sessionStorage.removeItem("salao-admin");setLogged(false);}}>Sair</button></div>
+    <button className="btn small ghost" onClick={async()=>{sessionStorage.removeItem("salao-admin");await ownerSignOut();setLogged(false);}}>Sair</button></div>
     <div className="kpis">
       <div><span>Hoje</span><strong>{active.filter((b:Booking)=>b.date===today).length} horários</strong><small>{money(revenue(active.filter((b:Booking)=>b.date===today)))}</small></div>
       <div><span>Semana</span><strong>{week.length} horários</strong><small>{money(revenue(week))}</small></div>
@@ -203,9 +261,12 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
       <label>Horário<select value={blockTime} onChange={e=>setBlockTime(e.target.value)}><option>dia todo</option>
         {Array.from({length:22},(_,i)=>`${String(8+Math.floor(i/2)).padStart(2,"0")}:${i%2?"30":"00"}`).map(t=><option key={t}>{t}</option>)}</select></label>
       <label>Motivo<input value={reason} onChange={e=>setReason(e.target.value)}/></label>
-      <button className="btn" onClick={()=>{setBlocks([...blocks,{id:Date.now().toString(),date:blockDate,time:blockTime,reason}]);notify("Bloqueio criado.");}}>Bloquear</button>
+      <button className="btn" onClick={async()=>{ const nb={id:Date.now().toString(),date:blockDate,time:blockTime,reason};
+        try{ const saved=isSupabaseConfigured?await createBlock(nb):nb;
+          setBlocks([...blocks,saved]); notify("Bloqueio criado.");
+        }catch(e:any){ notify(e?.message||"Não foi possível bloquear."); } }}>Bloquear</button>
       {blocks.map((b:Block)=><div key={b.id} className="row"><span>{fmtDate(b.date)} · {b.time} · {b.reason}</span>
-        <button className="btn small danger" onClick={()=>setBlocks(blocks.filter((x:Block)=>x.id!==b.id))}>Remover</button></div>)}
+        <button className="btn small danger" onClick={()=>{setBlocks(blocks.filter((x:Block)=>x.id!==b.id)); if(isSupabaseConfigured) deleteBlock(b.id);}}>Remover</button></div>)}
     </div>}
     {tab==="promocao"&&<div className="form">
       <label className="check"><input type="checkbox" checked={promo.active} onChange={e=>setPromo({...promo,active:e.target.checked})}/> Promoção ativa na página inicial</label>

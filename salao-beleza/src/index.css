@@ -59,3 +59,6 @@ nav{display:flex;gap:6px;flex-wrap:wrap}nav button{border:0;background:transpare
 footer{padding:36px clamp(16px,4vw,48px);background:#2e201b;color:#d8c2ac;display:grid;gap:7px;text-align:center}
 footer strong{font-family:Georgia,serif;color:#fff;font-size:24px}footer small{margin-top:12px;color:#a98a72}
 @media(max-width:760px){.hero,.club{grid-template-columns:1fr}.top{align-items:flex-start;flex-direction:column}nav button{padding:8px 10px;font-size:14px}.heroArt{height:150px}}
+.dbAlert{max-width:1100px;margin:14px auto 0;padding:14px 18px;border:2px solid #a33;border-radius:14px;background:#fdf0f0;color:#7a1f1f;font-weight:700}
+.demoAlert{max-width:1100px;margin:14px auto 0;padding:10px 16px;border:1px solid #c6a15b;border-radius:14px;background:#fbf3e2;color:#6f4633;font-weight:600;text-align:center}
+.formError{padding:12px 14px;border:2px solid #a33;border-radius:12px;background:#fdf0f0;color:#7a1f1f;font-weight:700}

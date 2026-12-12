@@ -1,0 +1,25 @@
+# Dependências e build
+node_modules
+dist
+dist-ssr
+*.local
+
+# Segredos / ambiente — NUNCA subir para o GitHub
+.env
+.env.*
+!.env.example
+
+# Vercel
+.vercel
+
+# Editor / sistema
+.vscode/*
+!.vscode/extensions.json
+.idea
+.DS_Store
+*.tsbuildinfo
+
+# Logs
+logs
+*.log
+npm-debug.log*
