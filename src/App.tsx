@@ -4,15 +4,28 @@ import { isSupabaseConfigured, supabaseConfigError } from "./lib/supabaseClient"
 import { fetchBusyAndBlocks, createAppointment, cancelAppointment, rescheduleAppointment, reviewAppointment,
   ownerSignIn, ownerSignOut, ownerSession, fetchOwnerData, updateAppointmentStatus, createBlock, deleteBlock,
   type Booking, type Block, type BusySlot } from "./services/salonService";
-// Com Supabase configurado (.env / Vercel): dados no banco e login real da dona.
+// Com Supabase configurado (.env / Vercel): dados no banco; o painel aceita
+// o login combinado do config E o login real da dona (Supabase Auth).
 // Sem Supabase: demo local em localStorage, como antes.
 const load = <T,>(k:string, d:T):T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k:string, v:unknown) => localStorage.setItem(k, JSON.stringify(v));
 const iso = (d:Date) => d.toISOString().slice(0,10);
 const fmtDate = (s:string) => new Date(s+"T12:00:00").toLocaleDateString("pt-BR",{weekday:"short",day:"2-digit",month:"short"});
 
+type View="home"|"book"|"mine"|"admin";
+const viewFromHash=():View=>{ const h=window.location.hash.replace("#","").toLowerCase();
+  return h==="painel"||h==="admin"?"admin":h==="agendar"?"book":h==="meus-horarios"?"mine":"home"; };
+const hashFor=(v:View)=>v==="admin"?"#painel":v==="book"?"#agendar":v==="mine"?"#meus-horarios":"#inicio";
+
 export default function App(){
-  const [view,setView]=useState<"home"|"book"|"mine"|"admin">("home");
+  const [view,setView]=useState<View>(()=>viewFromHash());
+  // Trocar de tela sempre volta ao topo: no celular, sem isso, tocar em
+  // "Painel da dona" depois de rolar a página longa deixava o login fora da tela.
+  const go=(v:View)=>{ setView(v);
+    if(window.location.hash!==hashFor(v)) history.pushState(null,"",hashFor(v));
+    window.scrollTo({top:0,behavior:"instant" as ScrollBehavior}); };
+  useEffect(()=>{ const onHash=()=>{ setView(viewFromHash()); window.scrollTo({top:0}); };
+    window.addEventListener("hashchange",onHash); return ()=>window.removeEventListener("hashchange",onHash); },[]);
   const [cat,setCat]=useState("Todos");
   const [search,setSearch]=useState("");
   const [bookings,setBookings]=useState<Booking[]>(()=>load("salao-bookings",[]));
@@ -35,12 +48,12 @@ export default function App(){
 
   return <div className="app">
     <header className="top">
-      <div className="brand" onClick={()=>setView("home")}><div className="logo">E</div><div><strong>{C.name}</strong><span>{C.slogan}</span></div></div>
+      <div className="brand" onClick={()=>go("home")}><div className="logo">E</div><div><strong>{C.name}</strong><span>{C.slogan}</span></div></div>
       <nav>
-        <button className={view==="home"?"on":""} onClick={()=>setView("home")}>Início</button>
-        <button className={view==="book"?"on":""} onClick={()=>setView("book")}>Agendar</button>
-        <button className={view==="mine"?"on":""} onClick={()=>setView("mine")}>Meus horários</button>
-        <button className={view==="admin"?"on":""} onClick={()=>setView("admin")}>Painel da dona</button>
+        <button className={view==="home"?"on":""} onClick={()=>go("home")}>Início</button>
+        <button className={view==="book"?"on":""} onClick={()=>go("book")}>Agendar</button>
+        <button className={view==="mine"?"on":""} onClick={()=>go("mine")}>Meus horários</button>
+        <button className={view==="admin"?"on":""} onClick={()=>go("admin")}>Painel da dona</button>
       </nav>
     </header>
     {toast && <div className="toast">{toast}</div>}
@@ -51,19 +64,19 @@ export default function App(){
         <div><p className="eyebrow">{C.city} · Agendamento online em 1 minuto</p>
         <h1>Sua beleza,<br/><em>no seu tempo.</em></h1>
         <p>Unha, cabelo, maquiagem, sobrancelha, cílios, depilação e estética — escolha o serviço, a profissional e o horário, sem precisar ligar.</p>
-        <div className="heroBtns"><button className="btn" onClick={()=>setView("book")}>Agendar agora</button>
+        <div className="heroBtns"><button className="btn" onClick={()=>go("book")}>Agendar agora</button>
         <a className="btn ghost" href={`https://wa.me/${C.whatsapp}`} target="_blank">WhatsApp {C.whatsappDisplay}</a></div>
         <div className="stats"><span><b>4,9</b> avaliação</span><span><b>+30</b> serviços</span><span><b>Seg–Sáb</b> 8h às 19h</span></div></div>
         <div className="heroCard"><div className="heroArt">✿</div><strong>Tendências 2026</strong><p>Cat eye, cromado, balayage natural, brow lamination suave e make glow — já no catálogo.</p></div>
       </section>
-      {promo.active && <section className="promo"><strong>{promo.title}</strong><span>{promo.text}</span><button className="btn small" onClick={()=>setView("book")}>Aproveitar</button></section>}
+      {promo.active && <section className="promo"><strong>{promo.title}</strong><span>{promo.text}</span><button className="btn small" onClick={()=>go("book")}>Aproveitar</button></section>}
       <section className="section"><h2>Serviços</h2>
         <input className="search" placeholder="Buscar serviço... ex: balayage, gel, noiva" value={search} onChange={e=>setSearch(e.target.value)}/>
         <div className="chips">{categories.map(c=><button key={c} className={cat===c?"chip on":"chip"} onClick={()=>setCat(c)}>{c}</button>)}</div>
         <div className="grid">{filtered.map(s=><article key={s.id} className="card">
           <div className="thumb" style={{background:s.gradient}}><span>{s.icon}</span>{s.tag&&<b>{s.tag}</b>}</div>
           <div className="cardBody"><small>{s.category} · {s.duration} min</small><h3>{s.name}</h3><p>{s.desc}</p>
-          <div className="row"><strong>{money(s.price)}</strong><button className="btn small" onClick={()=>{sessionStorage.setItem("preService",s.id);setView("book");}}>Agendar</button></div></div>
+          <div className="row"><strong>{money(s.price)}</strong><button className="btn small" onClick={()=>{sessionStorage.setItem("preService",s.id);go("book");}}>Agendar</button></div></div>
         </article>)}</div>
       </section>
       <section className="section"><h2>Nossa equipe</h2><div className="grid pros">
@@ -85,12 +98,14 @@ export default function App(){
         ? await createAppointment(b, Math.round(b.price*C.depositPercent)/100) : b;
       setBookings([saved,...bookings]);
       if(isSupabaseConfigured) setBusy([...busy,{date:saved.date,time:saved.time,professional:saved.professional}]);
-      notify("Agendamento confirmado! Te esperamos 💅"); setView("mine");
+      notify("Agendamento confirmado! Te esperamos 💅"); go("mine");
     }}/>}
     {view==="mine" && <Mine bookings={bookings} setBookings={setBookings} blocks={blocks} busy={busy} notify={notify}/>}
     {view==="admin" && <Admin bookings={bookings} setBookings={setBookings} blocks={blocks} setBlocks={setBlocks} promo={promo} setPromo={setPromo} notify={notify}/>}
     <footer><strong>{C.name}</strong><span>{C.address}</span><span>WhatsApp {C.whatsappDisplay} · {C.instagram}</span>
-      <span>Seg a Sáb, 8h às 19h</span><small>Desenvolvido por Nikolas Neves</small></footer>
+      <span>Seg a Sáb, 8h às 19h</span>
+      <button className="footerPanel" onClick={()=>go("admin")}>Painel da dona</button>
+      <small>Desenvolvido por Nikolas Neves</small></footer>
   </div>;
 }
 
@@ -194,33 +209,58 @@ function Mine({bookings,setBookings,blocks,busy,notify}:{bookings:Booking[];setB
 }
 
 function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any){
-  const [logged,setLogged]=useState(()=>!isSupabaseConfigured&&sessionStorage.getItem("salao-admin")==="1");
-  // Com Supabase: sessão real persistente + agenda/bloqueios do banco
+  // Login combinado (config) persiste até clicar em Sair, com ou sem Supabase.
+  const [logged,setLogged]=useState(()=>C.testLogin.enabled&&localStorage.getItem("salao-admin")==="1");
+  const [user,setUser]=useState(""); const [pass,setPass]=useState(""); const [err,setErr]=useState("");
+  const [dataNotice,setDataNotice]=useState("");
+  // Carrega agenda/bloqueios do banco sem quebrar o painel se o login
+  // atual não tiver permissão de leitura da agenda (ex.: login combinado,
+  // que entra pela chave pública): mantém os agendamentos deste aparelho
+  // e avisa na tela, em vez de mostrar agenda vazia fingindo que está tudo certo.
+  const loadOwnerData=async()=>{
+    if(!isSupabaseConfigured) return;
+    try{
+      const d=await fetchOwnerData();
+      if(d.bookings) setBookings(d.bookings);
+      setBlocks(d.blocks);
+      setDataNotice(d.agendaError
+        ? "A agenda completa do banco não carregou neste login; mostrando os agendamentos salvos neste aparelho. Para ver todos, entre com o e-mail da dona."
+        : "");
+    }catch{
+      setDataNotice("Não foi possível carregar os dados do banco agora; mostrando os agendamentos salvos neste aparelho.");
+    }
+  };
+  // Sessão persistente: login combinado salvo ou sessão real do Supabase.
   useEffect(()=>{ if(!isSupabaseConfigured) return;
-    ownerSession().then(async ok=>{ if(!ok) return; setLogged(true);
-      const d=await fetchOwnerData(); setBookings(d.bookings); setBlocks(d.blocks); });
+    if(C.testLogin.enabled&&localStorage.getItem("salao-admin")==="1"){ loadOwnerData(); return; }
+    ownerSession().then(ok=>{ if(!ok) return; setLogged(true); loadOwnerData(); });
   },[]);
   const doLogin=async()=>{
-    if(isSupabaseConfigured){
+    setErr("");
+    // 1) Login combinado do config: vale também com Supabase configurado.
+    if(C.testLogin.enabled&&user.replace(/\s+/g,"").toLowerCase()===C.testLogin.username.toLowerCase()&&pass.replace(/\s+/g,"")===C.testLogin.password){
+      localStorage.setItem("salao-admin","1"); setLogged(true); loadOwnerData(); return;
+    }
+    // 2) Alternativa: login real da dona por e-mail/senha (Supabase Auth).
+    if(isSupabaseConfigured&&user.includes("@")){
       const r=await ownerSignIn(user.trim(),pass);
       if(!r.ok){ setErr(r.error); return; }
-      const d=await fetchOwnerData(); setBookings(d.bookings); setBlocks(d.blocks);
-      setLogged(true); return;
+      localStorage.removeItem("salao-admin");
+      setLogged(true); loadOwnerData(); return;
     }
-    // Login de teste: SOMENTE demo local, sem Supabase configurado
-    if(C.testLogin.enabled&&user===C.testLogin.username&&pass===C.testLogin.password){
-      sessionStorage.setItem("salao-admin","1"); setLogged(true);
-    } else setErr("Usuário ou senha incorretos.");
+    setErr("Usuário ou senha incorretos. Confira se o teclado não trocou alguma letra.");
   };
-  const [user,setUser]=useState(""); const [pass,setPass]=useState(""); const [err,setErr]=useState("");
   const [tab,setTab]=useState("agenda");
   const [blockDate,setBlockDate]=useState(iso(new Date())); const [blockTime,setBlockTime]=useState("dia todo"); const [reason,setReason]=useState("Folga");
-  if(!logged) return <section className="section narrow"><h2>Painel da dona</h2><div className="form">
-    <label>Usuário ou e-mail<input value={user} onChange={e=>setUser(e.target.value)} placeholder="Seu usuário ou e-mail"/></label>
-    <label>Senha<input type="password" value={pass} onChange={e=>setPass(e.target.value)} placeholder="Sua senha"/></label>
-    {err&&<p className="error">{err}</p>}
-    <button className="btn" onClick={doLogin}>Entrar</button>
-  </div></section>;
+  if(!logged) return <section className="section narrow loginSection"><h2>Painel da dona</h2>
+  <form className="form loginForm" onSubmit={e=>{e.preventDefault();doLogin();}}>
+    <label>Usuário ou e-mail<input value={user} onChange={e=>setUser(e.target.value)} placeholder="Seu usuário ou e-mail"
+      autoCapitalize="none" autoCorrect="off" autoComplete="username" spellCheck={false} enterKeyHint="next"/></label>
+    <label>Senha<input type="password" value={pass} onChange={e=>setPass(e.target.value)} placeholder="Sua senha"
+      autoCapitalize="none" autoCorrect="off" autoComplete="current-password" spellCheck={false} enterKeyHint="go"/></label>
+    {err&&<p className="error" role="alert">{err}</p>}
+    <button className="btn loginBtn" type="submit">Entrar</button>
+  </form></section>;
   const today=iso(new Date());
   const active=bookings.filter((b:Booking)=>b.status==="confirmado"||b.status==="concluido");
   const revenue=(list:Booking[])=>list.reduce((a,b)=>a+b.price,0);
@@ -228,11 +268,18 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
   const month=active.filter((b:Booking)=>b.date.slice(0,7)===today.slice(0,7));
   const byService=Object.entries(active.reduce((m:any,b:Booking)=>{m[b.serviceName]=(m[b.serviceName]||0)+1;return m;},{} as Record<string,number>)).sort((a:any,b:any)=>b[1]-a[1]);
   const noShows=bookings.filter((b:Booking)=>b.status==="falta").length;
-  const upd=(id:string,patch:Partial<Booking>)=>{ setBookings(bookings.map((b:Booking)=>b.id===id?{...b,...patch}:b));
-    if(isSupabaseConfigured&&patch.status) updateAppointmentStatus(id,patch.status); };
+  const upd=async(id:string,patch:Partial<Booking>)=>{
+    const before=bookings;
+    setBookings(bookings.map((b:Booking)=>b.id===id?{...b,...patch}:b));
+    if(isSupabaseConfigured&&patch.status){
+      try{ await updateAppointmentStatus(id,patch.status); }
+      catch{ setBookings(before);
+        notify("Não foi possível atualizar no banco neste login. Entre com o e-mail da dona para concluir, marcar falta ou cancelar."); }
+    } };
   const wa=(b:Booking)=>`https://wa.me/55${b.phone.replace(/\D/g,"")}?text=${encodeURIComponent(`Oi ${b.client}! Passando para lembrar do seu horário no ${C.name}: ${b.serviceName}, ${fmtDate(b.date)} às ${b.time}. Te esperamos!`)}`;
   return <section className="section"><div className="row"><h2>Painel da dona</h2>
-    <button className="btn small ghost" onClick={async()=>{sessionStorage.removeItem("salao-admin");await ownerSignOut();setLogged(false);}}>Sair</button></div>
+    <button className="btn small ghost" onClick={async()=>{localStorage.removeItem("salao-admin");await ownerSignOut();setLogged(false);}}>Sair</button></div>
+    {dataNotice&&<div className="dbAlert" role="alert">⚠️ {dataNotice}</div>}
     <div className="kpis">
       <div><span>Hoje</span><strong>{active.filter((b:Booking)=>b.date===today).length} horários</strong><small>{money(revenue(active.filter((b:Booking)=>b.date===today)))}</small></div>
       <div><span>Semana</span><strong>{week.length} horários</strong><small>{money(revenue(week))}</small></div>
@@ -266,7 +313,11 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
           setBlocks([...blocks,saved]); notify("Bloqueio criado.");
         }catch(e:any){ notify(e?.message||"Não foi possível bloquear."); } }}>Bloquear</button>
       {blocks.map((b:Block)=><div key={b.id} className="row"><span>{fmtDate(b.date)} · {b.time} · {b.reason}</span>
-        <button className="btn small danger" onClick={()=>{setBlocks(blocks.filter((x:Block)=>x.id!==b.id)); if(isSupabaseConfigured) deleteBlock(b.id);}}>Remover</button></div>)}
+        <button className="btn small danger" onClick={async()=>{ const before=blocks;
+          setBlocks(blocks.filter((x:Block)=>x.id!==b.id));
+          if(isSupabaseConfigured){ try{ await deleteBlock(b.id); }
+            catch{ setBlocks(before); notify("Não foi possível remover o bloqueio no banco neste login. Entre com o e-mail da dona."); } }
+        }}>Remover</button></div>)}
     </div>}
     {tab==="promocao"&&<div className="form">
       <label className="check"><input type="checkbox" checked={promo.active} onChange={e=>setPromo({...promo,active:e.target.checked})}/> Promoção ativa na página inicial</label>

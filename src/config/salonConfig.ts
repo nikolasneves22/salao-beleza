@@ -19,9 +19,13 @@ export const salonConfig = {
   colors: { primary:"#6f4633", accent:"#c6a15b", bg:"#fbf6ef", ink:"#2e201b", sage:"#8fa58c", blush:"#d8a7ad", lilac:"#a99bc2" }, // paleta 2026: mocha/chocolate, bege couture, champagne bronze, sálvia e pastéis suaves
   hours: { open: 8, close: 19, intervalMinutes: 30, closedWeekdays: [0] }, // 0 = domingo
   depositPercent: 20, // sinal PIX opcional no agendamento
-  // Login de teste do painel da dona. NÃO aparece na tela.
-  // Antes de vender/publicar: troque a senha e, na versão com
-  // Supabase, use login real por e-mail/senha (Supabase Auth).
+  // Login combinado do painel da dona. NÃO aparece na tela.
+  // Vale com ou sem Supabase configurado, igual aos outros apps.
+  // Troque a senha aqui ou desligue com enabled:false. Atenção: com
+  // este login o painel abre e lê os bloqueios, mas a agenda completa
+  // do banco (nome/telefone) e as alterações de status/bloqueio só
+  // funcionam no login real por e-mail/senha (Supabase Auth), porque
+  // as políticas do banco protegem os dados das clientes.
   testLogin: { enabled: true, username: "admin", password: "123456" },
   promotion: { active: true, title: "Semana da Beleza Natural", text: "20% OFF em esmaltação em gel, brow lamination e hidratação capilar. Só esta semana!" },
   club: { name: "Clube Essência", price: 149.9, perks: ["2 manicures + 1 pedicure por mês","1 escova modeladora mensal","10% OFF em todos os outros serviços","Prioridade nos horários de sábado","Aniversariante: spa dos pés grátis"] },
