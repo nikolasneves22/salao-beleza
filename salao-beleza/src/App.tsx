@@ -4,7 +4,8 @@ import { isSupabaseConfigured, supabaseConfigError } from "./lib/supabaseClient"
 import { fetchBusyAndBlocks, createAppointment, cancelAppointment, rescheduleAppointment, reviewAppointment,
   ownerSignIn, ownerSignOut, ownerSession, fetchOwnerData, updateAppointmentStatus, createBlock, deleteBlock,
   type Booking, type Block, type BusySlot } from "./services/salonService";
-// Com Supabase configurado (.env / Vercel): dados no banco e login real da dona.
+// Com Supabase configurado (.env / Vercel): dados no banco; o painel aceita
+// o login combinado do config E o login real da dona (Supabase Auth).
 // Sem Supabase: demo local em localStorage, como antes.
 const load = <T,>(k:string, d:T):T => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } };
 const save = (k:string, v:unknown) => localStorage.setItem(k, JSON.stringify(v));
@@ -194,25 +195,47 @@ function Mine({bookings,setBookings,blocks,busy,notify}:{bookings:Booking[];setB
 }
 
 function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any){
-  const [logged,setLogged]=useState(()=>!isSupabaseConfigured&&sessionStorage.getItem("salao-admin")==="1");
-  // Com Supabase: sessão real persistente + agenda/bloqueios do banco
+  // Login combinado (config) persiste até clicar em Sair, com ou sem Supabase.
+  const [logged,setLogged]=useState(()=>C.testLogin.enabled&&localStorage.getItem("salao-admin")==="1");
+  const [user,setUser]=useState(""); const [pass,setPass]=useState(""); const [err,setErr]=useState("");
+  const [dataNotice,setDataNotice]=useState("");
+  // Carrega agenda/bloqueios do banco sem quebrar o painel se o login
+  // atual não tiver permissão de leitura da agenda (ex.: login combinado,
+  // que entra pela chave pública): mantém os agendamentos deste aparelho
+  // e avisa na tela, em vez de mostrar agenda vazia fingindo que está tudo certo.
+  const loadOwnerData=async()=>{
+    if(!isSupabaseConfigured) return;
+    try{
+      const d=await fetchOwnerData();
+      if(d.bookings) setBookings(d.bookings);
+      setBlocks(d.blocks);
+      setDataNotice(d.agendaError
+        ? "A agenda completa do banco não carregou neste login; mostrando os agendamentos salvos neste aparelho. Para ver todos, entre com o e-mail da dona."
+        : "");
+    }catch{
+      setDataNotice("Não foi possível carregar os dados do banco agora; mostrando os agendamentos salvos neste aparelho.");
+    }
+  };
+  // Sessão persistente: login combinado salvo ou sessão real do Supabase.
   useEffect(()=>{ if(!isSupabaseConfigured) return;
-    ownerSession().then(async ok=>{ if(!ok) return; setLogged(true);
-      const d=await fetchOwnerData(); setBookings(d.bookings); setBlocks(d.blocks); });
+    if(C.testLogin.enabled&&localStorage.getItem("salao-admin")==="1"){ loadOwnerData(); return; }
+    ownerSession().then(ok=>{ if(!ok) return; setLogged(true); loadOwnerData(); });
   },[]);
   const doLogin=async()=>{
-    if(isSupabaseConfigured){
+    setErr("");
+    // 1) Login combinado do config: vale também com Supabase configurado.
+    if(C.testLogin.enabled&&user.trim()===C.testLogin.username&&pass===C.testLogin.password){
+      localStorage.setItem("salao-admin","1"); setLogged(true); loadOwnerData(); return;
+    }
+    // 2) Alternativa: login real da dona por e-mail/senha (Supabase Auth).
+    if(isSupabaseConfigured&&user.includes("@")){
       const r=await ownerSignIn(user.trim(),pass);
       if(!r.ok){ setErr(r.error); return; }
-      const d=await fetchOwnerData(); setBookings(d.bookings); setBlocks(d.blocks);
-      setLogged(true); return;
+      localStorage.removeItem("salao-admin");
+      setLogged(true); loadOwnerData(); return;
     }
-    // Login de teste: SOMENTE demo local, sem Supabase configurado
-    if(C.testLogin.enabled&&user===C.testLogin.username&&pass===C.testLogin.password){
-      sessionStorage.setItem("salao-admin","1"); setLogged(true);
-    } else setErr("Usuário ou senha incorretos.");
+    setErr("Usuário ou senha incorretos.");
   };
-  const [user,setUser]=useState(""); const [pass,setPass]=useState(""); const [err,setErr]=useState("");
   const [tab,setTab]=useState("agenda");
   const [blockDate,setBlockDate]=useState(iso(new Date())); const [blockTime,setBlockTime]=useState("dia todo"); const [reason,setReason]=useState("Folga");
   if(!logged) return <section className="section narrow"><h2>Painel da dona</h2><div className="form">
@@ -228,11 +251,18 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
   const month=active.filter((b:Booking)=>b.date.slice(0,7)===today.slice(0,7));
   const byService=Object.entries(active.reduce((m:any,b:Booking)=>{m[b.serviceName]=(m[b.serviceName]||0)+1;return m;},{} as Record<string,number>)).sort((a:any,b:any)=>b[1]-a[1]);
   const noShows=bookings.filter((b:Booking)=>b.status==="falta").length;
-  const upd=(id:string,patch:Partial<Booking>)=>{ setBookings(bookings.map((b:Booking)=>b.id===id?{...b,...patch}:b));
-    if(isSupabaseConfigured&&patch.status) updateAppointmentStatus(id,patch.status); };
+  const upd=async(id:string,patch:Partial<Booking>)=>{
+    const before=bookings;
+    setBookings(bookings.map((b:Booking)=>b.id===id?{...b,...patch}:b));
+    if(isSupabaseConfigured&&patch.status){
+      try{ await updateAppointmentStatus(id,patch.status); }
+      catch{ setBookings(before);
+        notify("Não foi possível atualizar no banco neste login. Entre com o e-mail da dona para concluir, marcar falta ou cancelar."); }
+    } };
   const wa=(b:Booking)=>`https://wa.me/55${b.phone.replace(/\D/g,"")}?text=${encodeURIComponent(`Oi ${b.client}! Passando para lembrar do seu horário no ${C.name}: ${b.serviceName}, ${fmtDate(b.date)} às ${b.time}. Te esperamos!`)}`;
   return <section className="section"><div className="row"><h2>Painel da dona</h2>
-    <button className="btn small ghost" onClick={async()=>{sessionStorage.removeItem("salao-admin");await ownerSignOut();setLogged(false);}}>Sair</button></div>
+    <button className="btn small ghost" onClick={async()=>{localStorage.removeItem("salao-admin");await ownerSignOut();setLogged(false);}}>Sair</button></div>
+    {dataNotice&&<div className="dbAlert" role="alert">⚠️ {dataNotice}</div>}
     <div className="kpis">
       <div><span>Hoje</span><strong>{active.filter((b:Booking)=>b.date===today).length} horários</strong><small>{money(revenue(active.filter((b:Booking)=>b.date===today)))}</small></div>
       <div><span>Semana</span><strong>{week.length} horários</strong><small>{money(revenue(week))}</small></div>
@@ -266,7 +296,11 @@ function Admin({bookings,setBookings,blocks,setBlocks,promo,setPromo,notify}:any
           setBlocks([...blocks,saved]); notify("Bloqueio criado.");
         }catch(e:any){ notify(e?.message||"Não foi possível bloquear."); } }}>Bloquear</button>
       {blocks.map((b:Block)=><div key={b.id} className="row"><span>{fmtDate(b.date)} · {b.time} · {b.reason}</span>
-        <button className="btn small danger" onClick={()=>{setBlocks(blocks.filter((x:Block)=>x.id!==b.id)); if(isSupabaseConfigured) deleteBlock(b.id);}}>Remover</button></div>)}
+        <button className="btn small danger" onClick={async()=>{ const before=blocks;
+          setBlocks(blocks.filter((x:Block)=>x.id!==b.id));
+          if(isSupabaseConfigured){ try{ await deleteBlock(b.id); }
+            catch{ setBlocks(before); notify("Não foi possível remover o bloqueio no banco neste login. Entre com o e-mail da dona."); } }
+        }}>Remover</button></div>)}
     </div>}
     {tab==="promocao"&&<div className="form">
       <label className="check"><input type="checkbox" checked={promo.active} onChange={e=>setPromo({...promo,active:e.target.checked})}/> Promoção ativa na página inicial</label>

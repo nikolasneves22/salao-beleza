@@ -12,8 +12,9 @@ npm run dev
 ```
 
 Abra http://localhost:5173 — sem configurar nada, o app roda em modo demo
-local (dados no navegador). O login de teste do painel só funciona neste
-modo local e não aparece na tela.
+local (dados no navegador). O login combinado do painel (config
+`testLogin`) funciona neste modo e também com o banco configurado, e
+não aparece na tela.
 
 ## Publicar de verdade: GitHub → Supabase → Vercel
 
@@ -115,8 +116,9 @@ VITE_SHOP_SLUG=studio-essencia
      **Table Editor > appointments** no Supabase.
    - Tente agendar o mesmo horário/profissional de novo: tem que estar
      bloqueado.
-   - Entre em **Painel da dona** com o e-mail/senha criados no passo 2.4
-     e confira se o agendamento aparece na agenda.
+   - Entre em **Painel da dona** com o login combinado do config ou
+     com o e-mail/senha criados no passo 2.4. A agenda completa do
+     banco só aparece no login por e-mail da dona.
    - Bloqueie uma folga no painel e confira se o horário some do site.
 
 Daí em diante, cada `git push` na branch `main` republica o site sozinho.
@@ -130,9 +132,16 @@ Daí em diante, cada `git push` na branch `main` republica o site sozinho.
   e profissionais dele com esse `shop_id`, uma usuária em
   Authentication ligada em `shop_members`, e um site na Vercel com
   `VITE_SHOP_SLUG` igual ao slug dele. Mesmo banco, dados separados.
-- **Login de teste:** só funciona sem Supabase configurado. Com banco
-  configurado, o painel só aceita o login real da dona. Mesmo assim,
-  antes de vender, troque/desative `testLogin` no config.
+- **Login do painel:** o login combinado do config (`testLogin`, em
+  `src/config/salonConfig.ts`) abre o painel com ou sem Supabase e fica
+  salvo até clicar em Sair; troque a senha ali ou desligue com
+  `enabled: false`. No mesmo campo também entra o login real da dona
+  por e-mail/senha (Supabase Auth). Limite do login combinado com
+  banco: ele entra pela chave pública, então lê os bloqueios, mas NÃO
+  lê a agenda completa do banco (nome/telefone das clientes ficam
+  protegidos pelas políticas) nem atualiza status/cria/apaga bloqueios
+  no banco — para isso, entre com o e-mail da dona. Nesse login o
+  painel mostra os agendamentos salvos no aparelho e avisa na tela.
 
 ## Segurança (resumo)
 

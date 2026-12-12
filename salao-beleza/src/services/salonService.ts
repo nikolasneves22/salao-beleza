@@ -1,7 +1,9 @@
 // Camada de dados do salão.
 // Com Supabase configurado: agendamentos/bloqueios vão para o banco
 // (multi-tenant por shop_id), horários ocupados vêm da view busy_slots
-// (sem dados pessoais) e o painel da dona usa login real (Supabase Auth).
+// (sem dados pessoais). O painel aceita o login combinado do config
+// (chave pública, leitura limitada pelas políticas) e o login real da
+// dona (Supabase Auth, acesso completo ao próprio salão).
 // Sem Supabase: nada aqui é chamado e o app segue em demo local.
 import { supabase, shopSlug } from "../lib/supabaseClient";
 
@@ -132,7 +134,12 @@ export async function reviewAppointment(id: string, phone: string, review: numbe
   return !error && data === true;
 }
 
-// ---- Painel da dona (exige login real; RLS limita ao próprio salão) ----
+// ---- Painel da dona ----
+// Login real (Supabase Auth): RLS limita ao próprio salão.
+// Login combinado do config: entra sem sessão Auth, só com a chave
+// pública; as políticas existentes NÃO deixam a chave pública ler a
+// agenda (nome/telefone das clientes), atualizar status nem criar/
+// apagar bloqueios. Bloqueios são leitura pública e carregam normal.
 export async function ownerSignIn(email: string, password: string) {
   if (!supabase) return { ok: false, error: "Supabase não configurado." };
   const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -157,30 +164,40 @@ const rowToBooking = (r: any): Booking => ({
   points: r.loyalty_points ?? 0, review: r.review ?? undefined,
 });
 
-export async function fetchOwnerData(): Promise<{ bookings: Booking[]; blocks: Block[] }> {
-  if (!supabase) return { bookings: [], blocks: [] };
+export async function fetchOwnerData(): Promise<{ bookings: Booking[] | null; blocks: Block[]; agendaError: string }> {
+  if (!supabase) return { bookings: [], blocks: [], agendaError: "" };
   const shopId = await getShopId();
   const [{ data: appts, error: e1 }, { data: blocks, error: e2 }] = await Promise.all([
     supabase.from("appointments").select("*").eq("shop_id", shopId)
       .order("appointment_date").order("appointment_time"),
     supabase.from("schedule_blocks").select("*").eq("shop_id", shopId),
   ]);
-  if (e1 || e2) throw dbError("Não foi possível ler a agenda do banco", e1 ?? e2);
+  // Agenda sem permissão neste login (login combinado/chave pública):
+  // não quebra o painel; devolve bookings=null para a tela manter os
+  // agendamentos do aparelho e avisar. Bloqueios carregam normalmente.
   return {
-    bookings: (appts ?? []).map(rowToBooking),
-    blocks: (blocks ?? []).map((b: any) => ({
+    bookings: e1 ? null : (appts ?? []).map(rowToBooking),
+    blocks: e2 ? [] : (blocks ?? []).map((b: any) => ({
       id: b.id, date: b.block_date,
       time: b.block_time ? String(b.block_time).slice(0, 5) : "dia todo",
       reason: b.reason,
     })),
+    agendaError: e1 ? (e1.message ?? "sem permissão") : "",
   };
 }
+
+const ownerError = (context: string, error: any) => {
+  console.error(context, error);
+  if (error?.code === "42501" || /row-level security|permission denied/i.test(error?.message ?? ""))
+    return new Error(`${context}: este login não tem permissão no banco. Entre com o e-mail da dona.`);
+  return new Error(`${context}. Tente de novo.`);
+};
 
 export async function updateAppointmentStatus(id: string, status: Booking["status"]) {
   if (!supabase) return;
   const { error } = await supabase.from("appointments")
     .update({ status, updated_at: new Date().toISOString() }).eq("id", id);
-  if (error) throw dbError("Não foi possível atualizar o agendamento no banco", error);
+  if (error) throw ownerError("Não foi possível atualizar o agendamento no banco", error);
 }
 export async function createBlock(block: Block): Promise<Block> {
   if (!supabase) return block;
@@ -191,11 +208,11 @@ export async function createBlock(block: Block): Promise<Block> {
     block_time: block.time === "dia todo" ? null : block.time,
     reason: block.reason,
   });
-  if (error) throw dbError("Não foi possível criar o bloqueio no banco", error);
+  if (error) throw ownerError("Não foi possível criar o bloqueio no banco", error);
   return { ...block, id };
 }
 export async function deleteBlock(id: string) {
   if (!supabase) return;
   const { error } = await supabase.from("schedule_blocks").delete().eq("id", id);
-  if (error) throw dbError("Não foi possível remover o bloqueio no banco", error);
+  if (error) throw ownerError("Não foi possível remover o bloqueio no banco", error);
 }
