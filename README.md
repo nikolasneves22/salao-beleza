@@ -180,3 +180,75 @@ Daí em diante, cada `git push` na branch `main` republica o site sozinho.
   inteiro no SQL Editor do Supabase.
 - Nunca use a chave secreta (`sb_secret_...`) no `.env`; use a
   publishable (`sb_publishable_...`). O URL vai sem `/rest/v1` no fim.
+
+## Aplicativo no celular (PWA) — salvar na tela inicial
+
+O site publicado já é um aplicativo instalável (PWA), igual ao da
+barbearia: ícone Studio Essência na tela inicial, nome curto, abre em
+tela cheia sem barra do navegador, com atalhos Agendar / Meus horários /
+Painel (segurar o ícone no Android).
+
+- Android/Chrome: faixa "Salvar na tela inicial" → **Instalar app**, ou
+  menu ⋮ → **Instalar aplicativo / Adicionar à tela inicial**.
+- iPhone/Safari: **Compartilhar ↑ → Adicionar à Tela de Início**.
+- Dona: salvar `https://salao-beleza-ashy.vercel.app/#painel` abre direto
+  no login do painel.
+- Passo a passo para cliente e dona + mensagem pronta de WhatsApp:
+  `INSTALAR-NO-CELULAR.md`.
+- Service worker (`public/sw.js`) guarda só o casco do app; agendamento,
+  login e Supabase sempre vão pela rede — nada de dado pessoal em cache,
+  e atualização publicada chega ao abrir o ícone.
+
+## App nativo Android/iOS (Capacitor) — para as lojas depois
+
+O projeto já vem com Capacitor configurado e as pastas `android/` e
+`ios/` geradas, com ícone e nome Studio Essência:
+
+- `capacitor.config.ts`: `appId` `com.nikolasneves.studioessencia`,
+  `appName` Studio Essência, `webDir` `dist`. O appId é o identificador
+  nas lojas — depois de publicado não muda; troque **antes** de publicar
+  se for vender para outro salão.
+- Antes de gerar o app, o `.env` precisa estar preenchido (as variáveis
+  `VITE_SUPABASE_*` entram no build). Sem isso o app nativo abre em modo
+  demonstração.
+- Comandos (na pasta do projeto):
+
+```
+npm install
+npm run cap:sync      # build + copia o site para android/ e ios/
+npm run cap:android   # abre no Android Studio
+npm run cap:ios       # abre no Xcode (só em Mac)
+```
+
+### Android (Google Play)
+
+1. Instale o **Android Studio** no computador.
+2. `npm run cap:android`, espere o Gradle terminar.
+3. Teste no emulador ou celular USB (botão ▶ Run).
+4. Para publicar: **Build → Generate Signed App Bundle**, crie a chave de
+   assinatura (keystore) e guarde a senha — sem ela não dá para atualizar
+   o app depois. Gera o arquivo `.aab`.
+5. Conta de desenvolvedor Google Play: **US$ 25, uma vez só**. Envie o
+   `.aab`, ficha da loja (nome, descrição, ícone 512, capturas de tela,
+   política de privacidade) e aguarde a revisão.
+
+### iOS (App Store)
+
+1. Precisa de um **Mac com Xcode** (não dá para gerar no Windows).
+2. `npm run cap:ios`, selecione a equipe (sua conta Apple) em
+   Signing & Capabilities e teste no simulador/iPhone.
+3. **Product → Archive → Distribute App** para enviar ao App Store Connect.
+4. Conta Apple Developer: **US$ 99 por ano**. Ficha da loja, capturas,
+   política de privacidade e revisão da Apple.
+
+### O que ainda falta para publicar nas lojas (nada disso está feito)
+
+- Contas de desenvolvedor pagas (Google Play US$ 25 uma vez; Apple
+  US$ 99/ano) — só você pode criar, com seus dados/pagamento.
+- Chave de assinatura Android guardada com segurança; certificado iOS.
+- Fichas das lojas: descrição, capturas de tela do celular, ícone,
+  política de privacidade em uma página pública.
+- Trocar o login combinado do painel por login forte antes de vender,
+  e revisar as políticas do banco para o app público.
+- Enquanto isso, o caminho pronto e grátis é o PWA acima: cliente e dona
+  salvam na tela inicial hoje, sem loja.

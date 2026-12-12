@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import InstallApp from "./components/InstallApp";
 import { salonConfig as C, categories, services, professionals, gallery, money, type Service } from "./config/salonConfig";
 import { isSupabaseConfigured, supabaseConfigError } from "./lib/supabaseClient";
 import { fetchBusyAndBlocks, createAppointment, cancelAppointment, rescheduleAppointment, reviewAppointment,
@@ -57,6 +58,7 @@ export default function App(){
       </nav>
     </header>
     {toast && <div className="toast">{toast}</div>}
+    <InstallApp/>
     {dbError && <div className="dbAlert" role="alert">⚠️ {dbError}</div>}
     {!isSupabaseConfigured && !supabaseConfigError && <div className="demoAlert">Modo demonstração: agendamentos ficam salvos só neste aparelho, sem banco de dados.</div>}
     {view==="home" && <>

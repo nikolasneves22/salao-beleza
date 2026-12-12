@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Studio Essência</string>
+    <string name="title_activity_main">Studio Essência</string>
+    <string name="package_name">com.nikolasneves.studioessencia</string>
+    <string name="custom_url_scheme">com.nikolasneves.studioessencia</string>
+</resources>

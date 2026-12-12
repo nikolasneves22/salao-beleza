@@ -23,3 +23,12 @@ dist-ssr
 logs
 *.log
 npm-debug.log*
+
+# Capacitor / nativo (projetos android/ e ios/ sobem; build não)
+android/app/build/
+android/build/
+android/.gradle/
+ios/App/Pods/
+ios/build/
+*.keystore
+*.jks
