@@ -20,10 +20,24 @@ const anonKey = clean(import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefin
 const placeholder = (v: string) =>
   !v || /cole|exemplo|seu-|sua-|placeholder|xxxx/i.test(v);
 const urlOk = /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url);
+// Chave legada é um JWT: confere o papel (role) dentro dele. Só "anon"
+// pode ir para o navegador; "service_role" ignora o RLS e é recusada
+// aqui mesmo começando com "eyJ" igual à anon.
+const jwtRole = (key: string): string | null => {
+  try {
+    const payload = key.split(".")[1];
+    if (!payload) return null;
+    const json = atob(payload.replace(/-/g, "+").replace(/_/g, "/"));
+    return (JSON.parse(json) as { role?: string }).role ?? null;
+  } catch { return null; }
+};
+const legacyRole = anonKey.startsWith("eyJ") ? jwtRole(anonKey) : null;
 const keyOk =
   !placeholder(anonKey) &&
-  (anonKey.startsWith("sb_publishable_") || anonKey.startsWith("eyJ"));
-const secretKey = anonKey.startsWith("sb_secret_");
+  (anonKey.startsWith("sb_publishable_") ||
+    (anonKey.startsWith("eyJ") && legacyRole === "anon"));
+const secretKey =
+  anonKey.startsWith("sb_secret_") || legacyRole === "service_role";
 
 export const isSupabaseConfigured = Boolean(url && anonKey && urlOk && keyOk);
 

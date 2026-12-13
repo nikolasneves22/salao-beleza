@@ -5,6 +5,9 @@
 -- separados por shop_id (multi-tenant): cliente novo = 1 linha em
 -- shops + serviços/profissionais dele, sem criar projeto novo.
 --
+-- ⚠️ DEPOIS deste arquivo, rode TAMBÉM supabase/seguranca-correcao.sql
+-- (correção de segurança 13/12/2026) antes de divulgar/vender.
+--
 -- COMO USAR: crie um projeto novo no Supabase (ex.: "salao-beleza"),
 -- abra SQL Editor > New query, cole este arquivo inteiro e clique Run.
 -- Pode rodar de novo sem duplicar a demo (idempotente no seed).
@@ -23,6 +26,14 @@
 -- como variável VITE_ (ela ignora o RLS).
 -- =====================================================================
 
+-- GUARDA ANTI-REAPLICAÇÃO: se a correção já foi aplicada, aborta
+-- para não reabrir insert público nem restaurar seed da demo.
+do $$ begin
+  if to_regclass('public.rpc_attempts') is not null
+     or to_regclass('public.appointment_audit') is not null then
+    raise exception 'Correcao ja aplicada: nao rode schema.sql de novo. Use correcao-definitiva.sql';
+  end if;
+end $$;
 create extension if not exists pgcrypto;
 
 -- Salões (tenants): uma linha por salão cliente

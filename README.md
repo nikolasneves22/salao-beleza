@@ -143,20 +143,43 @@ Daí em diante, cada `git push` na branch `main` republica o site sozinho.
   no banco — para isso, entre com o e-mail da dona. Nesse login o
   painel mostra os agendamentos salvos no aparelho e avisa na tela.
 
-## Segurança (resumo)
+## Segurança (resumo — correção 13/12/2026)
 
+- **Antes de vender/publicar a versão nova:** rode
+  `supabase/seguranca-correcao.sql` inteiro no SQL Editor (depois do
+  `schema.sql`) e publique o site novo na mesma sessão. Passo a passo
+  completo no guia `salao-aplicar-correcoes.md` entregue junto.
 - RLS ligado em todas as tabelas. Público sem login só vê
-  salão/serviços/profissionais, bloqueios e horários ocupados **sem**
-  nome/telefone (view `busy_slots`), e cria agendamento.
-- Cliente cancela/remarca/avalia só o próprio agendamento, informando
-  id + telefone (funções no banco).
-- Dona só lê/edita o próprio salão, logada e ligada em `shop_members`.
-- A anon key é pública por natureza; quem protege é o RLS.
-  A `service_role` key nunca vai para o app.
-- Sinal PIX é só registro (a cliente marca que pagou); confirmação
-  automática de PIX e lembrete automático no WhatsApp exigiriam
-  integração de pagamento e a API oficial do WhatsApp Business.
-  Hoje o lembrete abre a conversa com a mensagem pronta (wa.me).
+  salão/serviços/profissionais ativos e horários ocupados/bloqueios
+  **sem** nome, telefone ou motivo (views `busy_slots`/`public_blocks`,
+  janela de 60 dias). Público **não** insere direto na tabela:
+  agendamento só pela função `create_appointment`, que valida tudo no
+  servidor (preço/duração do catálogo com promoção, expediente,
+  bloqueios, sobreposição por duração, telefone, anti-spam).
+- Cliente cancela/remarca/avalia só o próprio agendamento, com o
+  **token** recebido ao agendar + telefone, prazo mínimo de 4h e
+  limite de tentativas. Avaliação só após atendimento concluído.
+- Sinal PIX nasce **aguardando conferência** — a cliente não declara
+  "pago". Dona/equipe confirma o recebimento no painel; sem
+  conferência em 24h a reserva expira. Pontos só após a conclusão,
+  com estorno se o concluído for cancelado depois.
+- Papéis: `owner` (dona) altera catálogo/PIX e apaga bloqueio;
+  `staff` (equipe) vê agenda, atualiza status e cria bloqueio, sem
+  mexer em catálogo/PIX nem apagar dados. Cancelamento não apaga a
+  linha: fica registrado com autor/data (auditoria).
+- Login simples do config é **só demonstração** (decisão do Nikolas):
+  não lê agenda completa nem altera o banco. **Ao vender:** criar o
+  e-mail/senha da dona no Supabase Auth, ligar em `shop_members` como
+  `owner`, mudar `testLogin.enabled` para `false` e republicar.
+- A chave publishable/anon é pública por natureza; quem protege é o
+  RLS. Chave secreta (`sb_secret_...` ou `service_role` legada) nunca
+  vai para o app — o código confere o papel da chave e recusa rodar.
+- Barreira anti-IA: `public/robots.txt` bloqueia rastreadores
+  conhecidos de IA (GPTBot, ClaudeBot, CCBot, Google-Extended etc.),
+  meta `noai/noimageai` e header `X-Robots-Tag` no `vercel.json`.
+  Buscadores normais continuam permitidos. Não é trava absoluta:
+  site público pode ser lido por navegador comum (ver guia).
+- Headers de segurança no `vercel.json` (CSP, anti-clickjacking etc.).
 
 ## Funcionalidades
 
@@ -176,8 +199,9 @@ Daí em diante, cada `git push` na branch `main` republica o site sozinho.
 - A tela agora avisa: faixa vermelha = erro de configuração/conexão;
   faixa "Modo demonstração" = `.env` não foi lido (arquivo fora da raiz
   do projeto, do lado do `package.json`, ou dev não reiniciado).
-- Erro de permissão (código 42501): rode `supabase/correcao-grants.sql`
-  inteiro no SQL Editor do Supabase.
+- Erro de permissão (código 42501): rode `supabase/seguranca-correcao.sql`
+  inteiro no SQL Editor do Supabase (ele já inclui as permissões
+  mínimas corretas; não use versões antigas de grants).
 - Nunca use a chave secreta (`sb_secret_...`) no `.env`; use a
   publishable (`sb_publishable_...`). O URL vai sem `/rest/v1` no fim.
 

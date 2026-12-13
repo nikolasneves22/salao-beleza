@@ -19,16 +19,52 @@ export const salonConfig = {
   colors: { primary:"#6f4633", accent:"#c6a15b", bg:"#fbf6ef", ink:"#2e201b", sage:"#8fa58c", blush:"#d8a7ad", lilac:"#a99bc2" }, // paleta 2026: mocha/chocolate, bege couture, champagne bronze, sálvia e pastéis suaves
   hours: { open: 8, close: 19, intervalMinutes: 30, closedWeekdays: [0] }, // 0 = domingo
   depositPercent: 20, // sinal PIX opcional no agendamento
-  // Login combinado do painel da dona. NÃO aparece na tela.
-  // Vale com ou sem Supabase configurado, igual aos outros apps.
-  // Troque a senha aqui ou desligue com enabled:false. Atenção: com
-  // este login o painel abre e lê os bloqueios, mas a agenda completa
-  // do banco (nome/telefone) e as alterações de status/bloqueio só
-  // funcionam no login real por e-mail/senha (Supabase Auth), porque
-  // as políticas do banco protegem os dados das clientes.
+  // ⚠️ LOGIN SIMPLES DE DEMONSTRAÇÃO (decisão do Nikolas, 13/12/2026):
+  // mantido para demonstrar o painel sem criar conta. NÃO aparece na
+  // tela e NÃO lê a agenda completa do banco (RLS protege nome/telefone;
+  // status/sinal/bloqueio só mudam no login real por e-mail/senha).
+  // AO VENDER para um salão real, OBRIGATÓRIO antes de entregar:
+  //   1. Criar a usuária da dona no Supabase Auth (e-mail + senha forte
+  //      dela) e ligar em shop_members como 'owner' (ver README/guia).
+  //   2. Mudar enabled para false NESTE arquivo e republicar — assim a
+  //      credencial de demonstração sai do site entregue.
+  //   3. Nunca reutilizar esta credencial em cliente real.
   testLogin: { enabled: true, username: "admin", password: "123456" },
-  promotion: { active: true, title: "Semana da Beleza Natural", text: "20% OFF em esmaltação em gel, brow lamination e hidratação capilar. Só esta semana!" },
-  club: { name: "Clube Essência", price: 149.9, perks: ["2 manicures + 1 pedicure por mês","1 escova modeladora mensal","10% OFF em todos os outros serviços","Prioridade nos horários de sábado","Aniversariante: spa dos pés grátis"] },
+  // Demonstração: nome, equipe, avaliações, galeria e endereço são
+  // ilustrativos. Ao vender: isDemo=false + dados reais do salão.
+  isDemo: true,
+  // Promoção aplicada DE VERDADE no preço (tela e servidor usam a
+  // mesma regra; no banco fica em shops.config.promotion — ao trocar
+  // aqui, atualize lá também, ver guia de correções).
+  promotion: { active: true, title: "Semana da Beleza Natural", percent: 20,
+    serviceIds: ["gel","brow","hidratacao"],
+    text: "20% OFF em esmaltação em gel, brow lamination e hidratação capilar. Só esta semana!",
+    conditions: "Desconto aplicado automaticamente no preço exibido ao agendar, somente nos serviços anunciados e enquanto a promoção estiver ativa. Não acumulável com o Clube Essência nem com resgate de pontos." },
+  club: { name: "Clube Essência", price: 149.9, perks: ["2 manicures + 1 pedicure por mês","1 escova modeladora mensal","10% OFF em todos os outros serviços","Prioridade nos horários de sábado","Aniversariante: spa dos pés grátis"],
+    rules: "Assinatura mensal sem fidelidade: vale por 30 dias corridos a partir da contratação, renova somente com nova confirmação da cliente e pode ser cancelada a qualquer tempo pelo WhatsApp, sem multa — o acesso continua até o fim do período já pago, sem reembolso proporcional de benefícios já utilizados. Serviços do mês não utilizados não acumulam para o mês seguinte. O desconto de 10% não se acumula com promoções nem resgate de pontos. Preço pode ser reajustado com aviso de 30 dias; quem não aceitar pode cancelar sem custo." },
+  loyalty: { pointsPerReal: 0.2, redeemPoints: 100, redeemValue: 20,
+    rules: "Pontos são creditados somente depois que o atendimento é concluído (1 ponto a cada R$ 5 do serviço). Cancelamento, falta ou remarcação não geram pontos; se um atendimento concluído for cancelado depois, os pontos são estornados. A cada 100 pontos, a cliente pode resgatar R$ 20 de desconto em um serviço, avisando o salão antes do atendimento. Pontos não têm valor em dinheiro, não são transferíveis e expiram após 12 meses sem novo atendimento concluído." },
+  cancellation: { minHours: 4, depositHoldHours: 24,
+    rules: "Você pode cancelar ou remarcar sem custo até 4 horas antes do horário, em Meus horários. Depois desse prazo, ou em caso de falta sem aviso, fale com o salão no WhatsApp: o sinal, quando pago e conferido, poderá ser retido até o valor do sinal, porque o horário ficou reservado para você. Se o salão cancelar, você escolhe remarcar ou receber o reembolso integral do sinal em até 5 dias úteis, pelo mesmo meio de pagamento quando possível. Tolerância de atraso: 10 minutos; após isso o salão pode remarcar conforme a disponibilidade." },
+  // Identificação do fornecedor e canal LGPD — PREENCHER com os dados
+  // reais do salão ao vender (CDC/Decreto 7.962 e LGPD). Enquanto
+  // isDemo=true, a tela avisa que é demonstração.
+  legal: {
+    providerName: "Studio Essência (demonstração)",
+    providerDocument: "", // preencher CNPJ/CPF real ao vender; vazio = omitido da tela
+    providerAddress: "Rua Lagoa dos Bagres, 233 - Carmelo, Montes Claros/MG",
+    privacyContact: "WhatsApp (38) 98844-9402",
+    systemProvider: "Nikolas Neves (fornecedor do sistema de agendamento)",
+    retentionMonths: 24,
+  },
+};
+
+// Preço efetivo com promoção — mesma regra do servidor (RPC).
+export const effectivePrice = (s: Service): number => {
+  const p = salonConfig.promotion;
+  return p.active && p.serviceIds.includes(s.id)
+    ? Math.round(s.price * (100 - p.percent)) / 100
+    : s.price;
 };
 
 export const categories = ["Todos","Unhas","Cabelo","Maquiagem","Sobrancelha & Cílios","Depilação","Estética","Pacotes"];

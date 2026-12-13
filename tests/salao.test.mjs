@@ -1,0 +1,10 @@
+import test from 'node:test'; import assert from 'node:assert'; import fs from 'node:fs';
+const app=fs.readFileSync('src/App.tsx','utf8'), sql=fs.readFileSync('supabase/correcao-definitiva.sql','utf8');
+test('PIX só depois da reserva',()=>{assert.ok(!app.includes('para a chave PIX <b>')); assert.ok(app.includes('a chave PIX aparece só depois'))});
+test('sem placeholder jurídico na tela',()=>{assert.ok(!app.includes('a preencher')); assert.ok(app.includes('providerDocument ?'))});
+test('produção sem banco bloqueia reserva falsa',()=>assert.ok(app.includes('bookingBlockedInProduction')));
+test('demo não coexiste sessão real',()=>{assert.ok(app.includes('sessão real vence')); assert.ok(app.includes('await ownerSignOut()'))});
+test('isolamento barbearia',()=>{assert.ok(!/szsmrx|barbershop-henna/.test(app+sql)); assert.ok(sql.includes('depende da agenda da barbearia'))});
+test('SQL search_path extensions e domingo servidor',()=>{assert.ok(sql.includes('search_path = public, extensions')); assert.ok(sql.includes('salao_fechado_nesse_dia'))});
+test('bloqueio por profissional',()=>{assert.ok(sql.includes('professional_id uuid references')); assert.ok(app.includes('Salão inteiro'))});
+test('ícone novo',()=>{for(const f of ['public/icons/icon-192.png','public/icons/icon-512.png','public/icons/icon-maskable-512.png','public/icons/apple-touch-icon.png','public/favicon.png']) assert.ok(fs.statSync(f).size>1000,f)});

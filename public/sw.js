@@ -1,11 +1,17 @@
-/* Studio Essência — service worker seguro
-   - Cache só do "casco" do app (HTML/JS/CSS/ícones do próprio site)
-   - Navegação: rede primeiro (atualização chega na hora), cache só offline
-   - NUNCA guarda dados pessoais, agendamentos ou respostas do Supabase/API
+/* Studio Essência — service worker com allowlist (13/12/2026)
+   - Cache SOMENTE de arquivos estáticos da lista abaixo (casco do app)
+   - Navegação: rede primeiro, cache só como reserva offline
+   - NUNCA guarda dados pessoais, agendamentos ou respostas de API
    - Ao publicar versão nova, troque o número da versão abaixo. */
-const VERSION = "studio-essencia-v1";
+const VERSION = "studio-essencia-v3";
 const SHELL = ["/", "/manifest.webmanifest", "/favicon.png",
   "/icons/icon-192.png", "/icons/icon-512.png", "/icons/apple-touch-icon.png"];
+// Só estes caminhos/extensões podem entrar no cache:
+const cacheable = (url) =>
+  SHELL.includes(url.pathname) ||
+  (url.pathname.startsWith("/assets/") &&
+    /\.(js|css|png|jpg|jpeg|webp|svg|woff2?)$/.test(url.pathname)) ||
+  url.pathname.startsWith("/icons/");
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -23,13 +29,11 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("fetch", (event) => {
   const { request } = event;
-  if (request.method !== "GET") return; // agendamento/login nunca passam por cache
+  if (request.method !== "GET") return;
   const url = new URL(request.url);
-  // Fora do próprio site (Supabase, WhatsApp etc.): sempre rede, sem cache
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) return; // Supabase/WhatsApp: rede
   if (url.pathname.startsWith("/api/")) return;
 
-  // Páginas: rede primeiro para não travar atualização; offline usa o casco
   if (request.mode === "navigate") {
     event.respondWith(
       fetch(request)
@@ -43,7 +47,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Arquivos estáticos do próprio site: cache rápido + atualização em segundo plano
+  if (!cacheable(url)) return; // fora da allowlist: rede, sem cache
+
   event.respondWith(
     caches.match(request).then((cached) => {
       const network = fetch(request).then((res) => {
